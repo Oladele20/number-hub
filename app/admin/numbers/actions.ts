@@ -26,13 +26,30 @@ export async function syncLive() {
   const completed: string[] = [];
   let lastError = '';
 
+  // The country list is paged too (50 at a time), so read every page.
   let countries: string[] = [];
   try {
-    const list = await vx('/server-a/countries');
-    countries = (Array.isArray(list) ? list : []).map((c: any) => String(c.name)).filter(Boolean);
+    const seen = new Set<string>();
+    let firstSeen = '';
+    for (let page = 1; page <= 10; page++) {
+      const list = await vx(`/server-a/countries?page=${page}&limit=100`);
+      const arr: any[] = Array.isArray(list) ? list : [];
+      if (!arr.length) break;
+      const first = String(arr[0].name);
+      if (page > 1 && first === firstSeen) break;
+      if (page === 1) firstSeen = first;
+      for (const c of arr) if (c?.name) seen.add(String(c.name));
+    }
+    countries = Array.from(seen);
   } catch (e: any) {
     return done('Could not load countries: ' + e.message);
   }
+
+  // Countries we have never synced go first, so tapping Sync again finishes the rest.
+  const sb = service();
+  const { data: known } = await sb.rpc('number_groups', { kind: 'country' });
+  const have = new Set<string>(((known ?? []) as { grp: string }[]).map((g) => g.grp));
+  countries.sort((a, b) => Number(have.has(a)) - Number(have.has(b)));
 
   async function doCountry(name: string) {
     const mine: any[] = [];
@@ -84,7 +101,6 @@ export async function syncLive() {
   if (!rows.length) {
     return done('Nothing found. ' + (lastError ? 'Provider said: ' + lastError : 'No matching numbers in any country.'));
   }
-  const sb = service();
   for (let i = 0; i < rows.length; i += 500) {
     const { error } = await sb.from('number_services').upsert(rows.slice(i, i + 500), { onConflict: 'service_key' });
     if (error) return done('Sync failed: ' + error.message);
