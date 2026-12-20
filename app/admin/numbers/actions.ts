@@ -67,6 +67,7 @@ export async function syncLive() {
             name: String(s.name),
             country_code: String(s.country ?? name),
             category: String(s.label ?? 'Server A'),
+            provider: 'server1',
             price_ngn: Number(s.price),
             in_stock: !!s.inStock,
             updated_at: new Date().toISOString(),
@@ -107,7 +108,7 @@ export async function syncLive() {
   }
   // Only mark numbers as sold out in countries that finished this time.
   await sb.from('number_services').update({ in_stock: false })
-    .in('country_code', completed).lt('updated_at', started);
+    .eq('provider', 'server1').in('country_code', completed).lt('updated_at', started);
 
   const apps = Object.entries(perApp).map(([a, n]) => `${a} ${n}`).join(', ');
   const partial = completed.length < countries.length

@@ -120,3 +120,128 @@ export default async function Numbers({ searchParams }: { searchParams: { msg?: 
     </>
   );
 }
+export default async function Numbers({ searchParams }: { searchParams: Params }) {
+  const supabase = db();
+  const { data: auth } = await supabase.auth.getUser();
+  if (!auth.user) redirect('/login');
+
+  const s = SERVERS.find((x) => x.id === searchParams.s && x.ready)?.id ?? '';
+  const c = s ? searchParams.c ?? '' : '';
+  const cq = clean(searchParams.cq);
+  const q = clean(searchParams.q);
+
+  const [{ data: cfg }, { data: me }] = await Promise.all([
+    supabase.from('settings').select('*').single(),
+    supabase.from('profiles').select('balance_kobo,is_admin').eq('id', auth.user.id).single(),
+  ]);
+  const factor = 100 * (1 + (cfg?.number_markup_pct ?? 0) / 100);
+  const price = (ngn: number) => naira(Math.ceil(ngn * factor));
+
+  let matches: string[] = [];
+  if (s && !c) {
+    const { data } = await supabase.rpc('number_countries', { p_provider: s });
+    matches = ((data ?? []) as { code: string }[])
+      .map((r) => r.code)
+      .filter((n) => country(n).toLowerCase().includes(cq.toLowerCase()))
+      .sort((a, b) => country(a).localeCompare(country(b)));
+  }
+
+  let list: any[] = [];
+  if (s && c) {
+    let query = supabase.from('number_services').select('*')
+      .eq('provider', s).eq('active', true).eq('in_stock', true).eq('country_code', c);
+    if (q) query = query.ilike('name', `%${q}%`);
+    const { data } = await query.order('price_ngn').limit(60);
+    list = data ?? [];
+  }
+
+  return (
+    <>
+      <Top title="Numbers" action={{ href: '/numbers/orders', label: 'My numbers' }} />
+      <p className="muted" style={{ margin: 0 }}>Wallet balance: <b style={{ color: 'var(--text)' }}>{naira(me?.balance_kobo ?? 0)}</b></p>
+      {searchParams.msg && <p className="notice">{searchParams.msg}</p>}
+
+      {cfg?.numbers_on ? (
+        <>
+          <section className="card">
+            <h2 className="section-title">Choose a server</h2>
+            <div className="chips">
+              {SERVERS.map((x) =>
+                x.ready ? (
+                  <Link key={x.id} href={link({ s: x.id })} className={x.id === s ? 'chip on' : 'chip'}>{x.label}</Link>
+                ) : (
+                  <span key={x.id} className="chip" style={{ opacity: 0.5 }}>{x.label} (soon)</span>
+                ),
+              )}
+            </div>
+          </section>
+
+          {!s && <p className="muted small" style={{ margin: 0 }}>Pick a server to see the countries it covers.</p>}
+
+          {s && !c && (
+            <section className="card">
+              <h2 className="section-title">Search for a country</h2>
+              <form action="/numbers" method="get" className="grid gap-2">
+                <input type="hidden" name="s" value={s} />
+                <input className="input" name="cq" defaultValue={cq} placeholder="Country, e.g. Germany" autoComplete="off" />
+                <button className="btn-ghost">Search</button>
+              </form>
+              {!matches.length && <p className="muted small" style={{ margin: 0 }}>No country matches that. Try another spelling.</p>}
+              <div className="chips">
+                {matches.slice(0, 24).map((code) => (
+                  <Link key={code} href={link({ s, c: code })} className="chip">{country(code)}</Link>
+                ))}
+              </div>
+              {matches.length > 24 && (
+                <p className="muted small" style={{ margin: 0 }}>Showing 24 of {matches.length}. Type in the box to narrow it down.</p>
+              )}
+            </section>
+          )}
+
+          {s && c && (
+            <section className="card">
+              <div className="row">
+                <h2 className="section-title" style={{ margin: 0 }}>{country(c)}</h2>
+                <Link href={link({ s })} className="link">Change country</Link>
+              </div>
+              <form action="/numbers" method="get" className="grid gap-2">
+                <input type="hidden" name="s" value={s} />
+                <input type="hidden" name="c" value={c} />
+                <input className="input" name="q" defaultValue={q} placeholder="App, e.g. WhatsApp" autoComplete="off" />
+                <button className="btn-ghost">Search</button>
+              </form>
+              {!list.length && (
+                <p className="muted small" style={{ margin: 0 }}>
+                  {q ? `No ${q} numbers in ${country(c)} right now.` : `No numbers on sale in ${country(c)} right now.`}
+                </p>
+              )}
+              <div className="ledger">
+                {list.map((x) => (
+                  <form key={x.id} action={buy}>
+                    <input type="hidden" name="service" value={x.id} />
+                    <input type="hidden" name="s" value={s} />
+                    <input type="hidden" name="c" value={c} />
+                    <input type="hidden" name="q" value={q} />
+                    <span style={{ minWidth: 0 }}>
+                      <span style={{ display: 'block', fontWeight: 600 }}>{x.name}</span>
+                      <span className="muted small" style={{ display: 'block' }}>{x.category}</span>
+                    </span>
+                    <button className="btn-sm" style={{ flex: 'none' }}>Buy {price(x.price_ngn)}</button>
+                  </form>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <p className="muted small" style={{ margin: 0 }}>
+            Your wallet is charged when you buy. If no code arrives within 20 minutes, the number is cancelled and your money goes back to your wallet.
+          </p>
+        </>
+      ) : (
+        <p className="notice">Numbers are not open yet. Check back soon.</p>
+      )}
+
+      <Nav admin={!!me?.is_admin} />
+    </>
+  );
+}
