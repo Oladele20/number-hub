@@ -32,7 +32,7 @@ async function buy(form: FormData) {
   const id = data[0].out_id;
 
   try {
-    const d = await vx('/orders', { method: 'POST', body: { serviceKey: svc.service_key, quantity: 1 } });
+    const d = await vx('/orders', { method: 'POST', body: { serviceKey: svc.service_key, quantity: 1, idempotencyKey: 'nh-' + id } });
     if (d?.id == null) throw new Error('No order id in the provider reply');
     await sb.rpc('number_sent', {
       p_order: id, p_provider_id: String(d.id),
@@ -54,7 +54,7 @@ export default async function Numbers({ searchParams }: { searchParams: { msg?: 
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) redirect('/login');
 
-  const pick = (searchParams.c ?? '').toUpperCase();
+  const pick = searchParams.c ?? '';
   const [{ data: cfg }, { data: codeRows }, { data: chosen }, { data: me }] = await Promise.all([
     supabase.from('settings').select('*').single(),
     supabase.rpc('number_countries'),

@@ -1,3 +1,5 @@
+import { syncLive } from './actions';
+export const maxDuration = 60;
 import Link from 'next/link';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
@@ -151,7 +153,7 @@ export default async function AdminNumbers({ searchParams }: { searchParams: { m
         <div className="stat"><b>{on} of {total}</b><span className="muted small">Numbers switched on</span></div>
       </section>
 
-      <form action={sync} className="card">
+      <form action={syncLive} className="card">
         <p className="muted small" style={{ margin: 0 }}>Pull the latest countries, apps and prices from your provider. New numbers start switched off.</p>
         <button className="btn-ghost">Sync from provider</button>
       </form>
