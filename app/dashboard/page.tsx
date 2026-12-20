@@ -1,11 +1,16 @@
 import Link from 'next/link';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import { randomUUID } from 'crypto';
+import { headers } from 'next/headers';
 import { db, naira } from '@/lib/supabase';
+import { service } from '@/lib/service';
+import { startPayment } from '@/lib/paystack';
 import Top from '../Top';
 import Nav from '../Nav';
 
 const LABEL: Record<string, string> = {
+  deposit: 'Deposit',
   test_deposit: 'Test deposit',
   boost_order: 'Boost order',
   boost_refund: 'Boost refund',
@@ -14,6 +19,36 @@ const LABEL: Record<string, string> = {
   admin_adjust: 'Adjustment',
 };
 const when = (t: string) => new Date(t).toLocaleDateString('en-NG', { day: 'numeric', month: 'short' });
+
+async function topUp(form: FormData) {
+  'use server';
+  const { data: auth } = await db().auth.getUser();
+  if (!auth.user?.email) redirect('/login');
+  const amount = Math.floor(Number(form.get('amount')));
+  if (!Number.isFinite(amount) || amount < 100 || amount > 500000) {
+    redirect('/dashboard?msg=' + encodeURIComponent('Enter an amount between 100 and 500,000 naira.'));
+  }
+  const reference = 'NH-' + randomUUID().replace(/-/g, '');
+  const { error } = await service().from('deposits').insert({
+    user_id: auth.user.id, reference, amount_kobo: amount * 100,
+  });
+  if (error) redirect('/dashboard?msg=' + encodeURIComponent('Could not start the payment. Try again.'));
+
+  const h = headers();
+  const host = h.get('x-forwarded-host') ?? h.get('host');
+  const proto = h.get('x-forwarded-proto') ?? 'https';
+  let url = '';
+  try {
+    const r = await startPayment({
+      email: auth.user.email, amountKobo: amount * 100, reference,
+      callbackUrl: `${proto}://${host}/dashboard/verify`,
+    });
+    url = r.authorization_url;
+  } catch (e: any) {
+    redirect('/dashboard?msg=' + encodeURIComponent(e.message));
+  }
+  redirect(url);
+}
 
 async function deposit(form: FormData) {
   'use server';
@@ -47,14 +82,21 @@ export default async function Dashboard({ searchParams }: { searchParams: { msg?
       <section className="balance">
         <p className="muted small" style={{ margin: 0 }}>Wallet balance</p>
         <p className="amount">{naira(me?.balance_kobo ?? 0)}</p>
-        {settings?.test_payments ? (
-          <form action={deposit} className="grid gap-2 pt-3">
-            <p className="small" style={{ margin: 0, color: 'var(--gold)' }}>Test mode: this money is not real.</p>
-            <input className="input" name="amount" type="number" min={100} max={100000} placeholder="Amount in naira" required />
-            <button className="btn">Add test money</button>
+        {process.env.PAYSTACK_SECRET_KEY ? (
+          <form action={topUp} className="grid gap-2 pt-3">
+            <input className="input" name="amount" type="number" min={100} max={500000} placeholder="Amount in naira" required />
+            <button className="btn">Add money</button>
+            <p className="muted small" style={{ margin: 0 }}>Pay by card, bank transfer or USSD on Paystack. Your wallet is topped up as soon as the payment is confirmed.</p>
           </form>
         ) : (
           <p className="muted small" style={{ margin: '0.5rem 0 0' }}>Deposits open soon.</p>
+        )}
+        {settings?.test_payments && (
+          <form action={deposit} className="grid gap-2 pt-3">
+            <p className="small" style={{ margin: 0, color: 'var(--gold)' }}>Test mode: this money is not real.</p>
+            <input className="input" name="amount" type="number" min={100} max={100000} placeholder="Amount in naira" required />
+            <button className="btn-ghost">Add test money</button>
+          </form>
         )}
       </section>
 
