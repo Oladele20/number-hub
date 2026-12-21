@@ -20,7 +20,7 @@ async function cancel(form: FormData) {
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) redirect('/login');
   const { data: o } = await supabase.from('number_orders')
-    .select('id,provider_id,expires_at,status').eq('id', Number(form.get('id'))).eq('user_id', auth.user.id).single();
+    .select('id,provider,provider_id,expires_at,status').eq('id', Number(form.get('id'))).eq('user_id', auth.user.id).single();
   if (!o || o.status !== 'Waiting') redirect('/numbers/orders');
   await cancelAndRefund(o);
   const { data: after } = await service().from('number_orders').select('status').eq('id', o.id).single();
