@@ -6,7 +6,7 @@ import { service } from '@/lib/service';
 import { svJson, SV_SERVER } from '@/lib/smsverify';
 
 // The apps we sell. Add or remove names here to change what gets synced.
-const APPS = ['whatsapp', 'telegram', 'instagram', 'facebook', 'google', 'tiktok', 'twitter', 'snapchat', 'discord', 'microsoft'];
+const APPS = ['whatsapp', 'telegram', 'instagram', 'facebook', 'google', 'tiktok', 'twitter', 'snapchat', 'discord', 'microsoft', 'signal'];
 
 function done(msg: string): never {
   revalidatePath('/admin/numbers');
